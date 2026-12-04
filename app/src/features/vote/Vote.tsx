@@ -7,6 +7,7 @@ import { FoodThumb } from '../../components/FoodThumb';
 import { Button, Header, Loading, Screen, Toast } from '../../components/ui';
 import { errorMessage } from '../../data/room-repo';
 import { outcomeFromCounts, voteStatusLabel } from '../../domain';
+import { logEvent } from '../../platform/toss';
 import { metaLine } from '../candidates/PlaceCard';
 import { useMyLocation } from '../location/useMyLocation';
 import { participantIndex, useRecommendation, useRoom } from '../room/useRoom';
@@ -52,6 +53,7 @@ export function Vote() {
   const cast = async () => {
     try {
       await repo.castVote(view.room.id, voter, cur.candidate.id);
+      if (!voterVote) void logEvent('vote_cast');
       await reload();
       flash(`${voter === view.meId ? '' : `${voterName} · `}'${cur.candidate.name}'에 투표했어요`);
       if (view.mode === 'local') {

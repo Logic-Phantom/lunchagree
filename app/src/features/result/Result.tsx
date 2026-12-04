@@ -10,6 +10,7 @@ import { errorMessage } from '../../data/room-repo';
 import { MENU_CHECK_NOTICE, outcomeFromCounts } from '../../domain';
 import { logEvent } from '../../platform/toss';
 import { addDecision } from '../../storage/records';
+import { maybeRequestReview } from '../../storage/review';
 import { metaLine, PlaceCard } from '../candidates/PlaceCard';
 import { useMyLocation } from '../location/useMyLocation';
 import { participantIndex, useRecommendation, useRoom } from '../room/useRoom';
@@ -47,8 +48,11 @@ export function Result() {
   useEffect(() => {
     if (!view || !decidedRaw || saved.current) return;
     saved.current = true;
-    void logEvent('lunch_decided');
-    void addDecision({ roomId: view.room.id, roomTitle: view.room.title, placeName: decidedRaw.name, tags: decidedRaw.tags, decidedAt: new Date().toISOString() });
+    void addDecision({ roomId: view.room.id, roomTitle: view.room.title, placeName: decidedRaw.name, tags: decidedRaw.tags, decidedAt: new Date().toISOString() }).then((isNew) => {
+      if (!isNew) return;
+      void logEvent('lunch_decided');
+      void maybeRequestReview();
+    });
   }, [view, decidedRaw]);
 
   if (error) return <Screen><Header title="결과" /><p className="empty">{error}</p></Screen>;

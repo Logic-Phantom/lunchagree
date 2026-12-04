@@ -81,7 +81,7 @@ export async function openExternal(url: string): Promise<void> {
 }
 
 /** 핵심 지표용 행동 이벤트. 이름만 보낸다 — 위치·식당·조건·닉네임은 넣지 않는다(D-054). */
-export type AppEvent = 'room_created' | 'room_joined' | 'lunch_decided' | 'random_decided';
+export type AppEvent = 'room_created' | 'room_joined' | 'vote_cast' | 'lunch_decided' | 'random_decided';
 
 /** 토스 통계로 이벤트를 남긴다. 토스 밖이거나 실패해도 앱 동작에 영향을 주지 않는다. 3.9.0 타입: Analytics.log, 미지원 앱 버전은 조용히 무시. */
 export async function logEvent(name: AppEvent): Promise<void> {
@@ -157,4 +157,20 @@ export async function copyText(text: string): Promise<void> {
     return;
   }
   await navigator.clipboard.writeText(text);
+}
+
+/** 리뷰 요청 창(설치된 SDK 타입: Review.request, isSupported 확인 필요). 토스 밖·미지원 버전이면 false */
+export async function reviewSupported(): Promise<boolean> {
+  if (!isInToss()) return false;
+  try {
+    const { Review } = await sdk();
+    return Review.request.isSupported();
+  } catch {
+    return false;
+  }
+}
+
+export async function requestReview(): Promise<void> {
+  const { Review } = await sdk();
+  await Review.request();
 }

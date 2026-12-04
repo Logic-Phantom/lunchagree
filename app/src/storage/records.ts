@@ -65,9 +65,12 @@ export async function listDecisions(kv: KeyValueStore = store): Promise<Decision
   return readArray(kv, K_HISTORY, isDecision);
 }
 
-export async function addDecision(rec: DecisionRecord, kv: KeyValueStore = store): Promise<void> {
-  const list = (await listDecisions(kv)).filter((r) => r.roomId !== rec.roomId);
+/** 이 기기에서 이 방의 결정을 처음 기록하면 true(핵심 지표 중복 방지). */
+export async function addDecision(rec: DecisionRecord, kv: KeyValueStore = store): Promise<boolean> {
+  const all = await listDecisions(kv);
+  const list = all.filter((r) => r.roomId !== rec.roomId);
   await kv.set(K_HISTORY, JSON.stringify([rec, ...list].slice(0, MAX_HISTORY)));
+  return list.length === all.length;
 }
 
 export async function clearDecisions(kv: KeyValueStore = store): Promise<void> {

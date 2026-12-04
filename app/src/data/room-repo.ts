@@ -224,9 +224,24 @@ async function readCred(roomId: string): Promise<Credential | null> {
   }
 }
 
+const RPC_TIMEOUT_MS = 10_000;
+
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), RPC_TIMEOUT_MS);
+  try {
+    return await rpcOnce<T>(fn, args, ctrl.signal);
+  } catch (e) {
+    throw e instanceof RoomError ? e : new RoomError('NETWORK');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function rpcOnce<T>(fn: string, args: Record<string, unknown>, signal: AbortSignal): Promise<T> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST',
+    signal,
     headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${SUPABASE_ANON}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(args),
   });

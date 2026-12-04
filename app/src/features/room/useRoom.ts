@@ -20,11 +20,13 @@ export function useRoom(roomId: string | undefined) {
   const [repo, setRepo] = useState<RoomRepo>(localRepo);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false); // 연결 실패(방 없음과 구분) → 자동 재시도
 
   const reload = useCallback(async () => {
     if (!roomId) return;
     try {
       const r = await loadAny(roomId);
+      setFailed(false);
       if (!r) {
         setError('방을 찾을 수 없어요. 마감됐거나 이 기기에서 만든 방이 아니에요.');
         return;
@@ -42,6 +44,7 @@ export function useRoom(roomId: string | undefined) {
       });
     } catch (e) {
       setError(errorMessage(e));
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -53,12 +56,12 @@ export function useRoom(roomId: string | undefined) {
 
   // 공유 방만 폴링(다른 사람의 입력·투표 반영). 화면이 가려지면 멈춘다.
   useEffect(() => {
-    if (view?.mode !== 'remote') return;
+    if (view?.mode !== 'remote' && !failed) return;
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void reload();
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [view?.mode, reload]);
+  }, [view?.mode, failed, reload]);
 
   const expired = view ? isExpired(view.room.expiresAt) : false;
   const isHost = view ? view.meId === view.room.hostParticipantId : false;

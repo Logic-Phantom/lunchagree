@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createHashRouter, Outlet, useNavigate } from 'react-router-dom';
+import { Button, Header, Screen } from '../components/ui';
 import { Candidates } from '../features/candidates/Candidates';
 import { History } from '../features/history/History';
 import { Home } from '../features/home/Home';
@@ -31,11 +32,22 @@ function EntryRedirect() {
   return <Outlet />;
 }
 
+/** 화면 오류 때 내부 메시지 대신 안내를 보여 준다. */
+function CrashScreen() {
+  return (
+    <Screen footer={<Button onClick={() => { location.hash = '#/'; location.reload(); }}>처음 화면으로</Button>}>
+      <Header title="화면을 불러오지 못했어요" leading="none" />
+      <p className="empty">처음 화면에서 다시 열어 주세요.</p>
+    </Screen>
+  );
+}
+
 // 해시 라우팅: 앱인토스는 dist 정적 파일을 그대로 열기 때문에 서버 경로 재작성에 기대지 않는다(사잇 D-009)
 // 흐름: 홈 → 방 만들기 → (공유) → 내 조건 → 후보 → 투표 → 결과 → 공유
 export const router = createHashRouter([
   {
     element: <EntryRedirect />,
+    errorElement: <CrashScreen />,
     children: [
       { path: '/', element: <Home /> },
       { path: '/create', element: <RoomCreate /> },
