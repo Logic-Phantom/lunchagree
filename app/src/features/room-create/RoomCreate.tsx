@@ -2,18 +2,20 @@
 // 음식점은 후보를 넣을 때 '내 위치 주변'에서 찾는다 — 방에는 좌표를 저장하지 않는다(D-037).
 // 공유 방 서버가 있으면 방장만 넣고 나머지는 링크로 참여, 없으면 한 기기 모드로 참가자 이름을 직접 추가한다.
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MAX_PARTICIPANTS, normalizeNickname } from '@jeomsimhabui/room-core';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Button, Header, Row, Screen, SectionTitle, Sheet, Toast } from '../../components/ui';
 import { defaultMode, errorMessage, repoFor } from '../../data/room-repo';
 import { logEvent } from '../../platform/toss';
-import { loadDefaultPreference, saveDefaultPreference } from '../../storage/records';
+import { loadDefaultPreference, loadLastRoom, saveDefaultPreference, saveLastRoom } from '../../storage/records';
 import { ConditionEditor, EMPTY_PREFERENCE, type PreferenceValue } from '../preferences/ConditionEditor';
 
 export function RoomCreate() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const again = params.get('again') === '1';
   const mode = defaultMode();
   const [title, setTitle] = useState('오늘 점심');
   const [others, setOthers] = useState<string[]>([]);
@@ -26,7 +28,15 @@ export function RoomCreate() {
 
   useEffect(() => {
     loadDefaultPreference().then((p) => p && setPref(p));
-  }, []);
+    if (!again) return;
+    loadLastRoom().then((r) => {
+      if (!r) return;
+      setTitle(r.title);
+      setMeetingText(r.meetingText);
+      // 공유 방은 참가자가 링크로 들어오므로 이름을 채우지 않는다
+      if (mode === 'local') setOthers(r.others);
+    });
+  }, [again, mode]);
 
   const flash = (m: string) => {
     setToast(m);
@@ -57,6 +67,7 @@ export function RoomCreate() {
         hostPreference: pref,
         others,
       });
+      await saveLastRoom({ title: title.trim() || '오늘 점심', meetingText: meetingText.trim(), others });
       void logEvent('room_created');
       navigate(`/room/${roomId}`, { replace: true });
     } catch (e) {
@@ -77,7 +88,7 @@ export function RoomCreate() {
       }
     >
       <Header
-        title="새 방 만들기"
+        title={again ? '지난번처럼 방 만들기' : '새 방 만들기'}
         right={
           <button type="button" className="header__action" onClick={create} disabled={busy}>
             완료

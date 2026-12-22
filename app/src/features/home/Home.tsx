@@ -1,22 +1,30 @@
-// 온보딩 01 '방 만들기' 화면: 로고 · 큰 제목 · 새 방 만들기(남색) · 링크로 참여하기(외곽선) · 최근 이용한 방.
+// 온보딩 01 '방 만들기' 화면: 로고 · 큰 제목 · 새 방 만들기 · 링크로 참여하기 · 최근 이용한 방.
+// 첫 방문이면 혼자서도 바로 쓸 수 있는 '혼자 랜덤 뽑기'를 첫 버튼으로 둔다.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { extractToken, isExpired, normalizeShortCode } from '@jeomsimhabui/room-core';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Button, Sheet } from '../../components/ui';
-import { remoteConfigured } from '../../data/room-repo';
-import { listRecentRooms, relativeTime, type RecentRoom } from '../../storage/records';
+import { defaultMode, remoteConfigured } from '../../data/room-repo';
+import { listDecisions, listRecentRooms, loadLastRoom, relativeTime, type LastRoomSetup, type RecentRoom } from '../../storage/records';
 
 export function Home() {
   const navigate = useNavigate();
   const [recent, setRecent] = useState<RecentRoom[]>([]);
+  const [lastRoom, setLastRoom] = useState<LastRoomSetup | null>(null);
+  // 기록을 읽기 전에는 버튼을 그리지 않는다(누르려는 순간 순서가 바뀌지 않게)
+  const [visited, setVisited] = useState<boolean | null>(null);
   const [joinOpen, setJoinOpen] = useState(false);
   const [input, setInput] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
 
   useEffect(() => {
-    listRecentRooms().then(setRecent);
+    Promise.all([listRecentRooms(), listDecisions(), loadLastRoom()]).then(([rooms, decisions, last]) => {
+      setRecent(rooms);
+      setLastRoom(last);
+      setVisited(rooms.length > 0 || decisions.length > 0 || last != null);
+    });
   }, []);
 
   const submitJoin = () => {
@@ -51,13 +59,38 @@ export function Home() {
         </section>
 
         <div className="stack">
-          <Button onClick={() => navigate('/create')}>새 방 만들기</Button>
-          <Button variant="outline" icon="link" onClick={() => setJoinOpen(true)}>
-            링크로 참여하기
-          </Button>
-          <Button variant="muted" icon="refresh" onClick={() => navigate('/pick')}>
-            혼자 빠르게, 랜덤으로 뽑기
-          </Button>
+          {visited === false && (
+            <>
+              <Button icon="refresh" onClick={() => navigate('/pick')}>
+                혼자 랜덤 뽑기
+              </Button>
+              <Button variant="outline" onClick={() => navigate('/create')}>
+                동료와 함께 정할 방 만들기
+              </Button>
+            </>
+          )}
+          {visited && lastRoom && (
+            <>
+              <Button onClick={() => navigate('/create?again=1')}>
+                {/* 공유 방은 동료가 링크로 들어오므로 인원을 이어받지 않는다 */}
+                {defaultMode() === 'local' && lastRoom.others.length > 0 ? `지난번 ${lastRoom.others.length + 1}명·조건으로 새 방 만들기` : '지난번 조건으로 새 방 만들기'}
+              </Button>
+              <Button variant="outline" onClick={() => navigate('/create')}>
+                처음부터 새 방 만들기
+              </Button>
+            </>
+          )}
+          {visited && !lastRoom && <Button onClick={() => navigate('/create')}>새 방 만들기</Button>}
+          {visited != null && (
+            <Button variant="outline" icon="link" onClick={() => setJoinOpen(true)}>
+              링크로 참여하기
+            </Button>
+          )}
+          {visited && (
+            <Button variant="muted" icon="refresh" onClick={() => navigate('/pick')}>
+              혼자 랜덤 뽑기
+            </Button>
+          )}
         </div>
 
         <section className="panel">

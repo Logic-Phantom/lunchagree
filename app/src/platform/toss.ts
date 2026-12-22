@@ -132,6 +132,15 @@ export async function createRoomLink(token: string, ogImageUrl?: string): Promis
   return `${location.origin}${location.pathname}#/join?t=${token}`;
 }
 
+/** 앱 첫 화면 링크(식당·위치 같은 값은 넣지 않는다). */
+export async function createAppLink(): Promise<string> {
+  if (isInToss()) {
+    const { Share } = await sdk();
+    return Share.createLink({ path: `intoss://${APP_NAME}` });
+  }
+  return `${location.origin}${location.pathname}`;
+}
+
 export async function shareMessage(message: string): Promise<'shared' | 'copied'> {
   if (isInToss()) {
     const { Share } = await sdk();
