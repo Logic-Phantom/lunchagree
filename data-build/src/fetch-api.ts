@@ -28,12 +28,16 @@ type Item = Record<string, string>;
 interface Page { total: number; items: Item[] }
 
 export class ApiError extends Error {}
+/** 하루 요청 한도 초과(오류 22·HTTP 429). 같은 날 다시 시도해도 소용없으므로 종료 코드로 구분한다 */
+export class QuotaError extends ApiError {}
+export const EXIT_QUOTA = 75;
 
 /** 응답 본문 → items. 결과가 1건이면 item이 객체로 오는 경우도 처리. */
 export function parsePage(body: unknown): Page {
   const res = (body as { response?: { header?: { resultCode?: string; resultMsg?: string }; body?: { totalCount?: number; items?: { item?: Item | Item[] } | '' } } }).response;
   if (!res) throw new ApiError(`응답 형식 이상: ${JSON.stringify(body).slice(0, 200)}`);
   const code = res.header?.resultCode;
+  if (code === '22') throw new QuotaError(`API 오류 22: ${res.header?.resultMsg}`);
   if (code && code !== '00' && code !== '0') throw new ApiError(`API 오류 ${code}: ${res.header?.resultMsg}`);
   const raw = res.body?.items && typeof res.body.items === 'object' ? res.body.items.item : undefined;
   const items = raw == null ? [] : Array.isArray(raw) ? raw : [raw];
@@ -92,6 +96,7 @@ async function callPageOnce(key: string, pageNo: number, cond: Record<string, st
     throw new TransientError((e as Error).message);
   }
   if (res.status >= 500) throw new TransientError(`HTTP ${res.status}`);
+  if (res.status === 429) throw new QuotaError(`HTTP 429: ${text.slice(0, 200)}`);
   if (!res.ok) throw new ApiError(`HTTP ${res.status}: ${text.slice(0, 200)}`);
   try {
     return parsePage(JSON.parse(text));
@@ -196,7 +201,7 @@ if (import.meta.main) {
       for (const region of regions) total += await fetchRegion(key, dir, region, openCode);
     } catch (e) {
       console.error(`✗ ${(e as Error).message}\n  여기까지 저장했어요. 같은 명령에 --date ${dir.slice(dir.lastIndexOf('_') + 1)} 를 붙여 다시 실행하면 이어 받아요.`);
-      process.exit(1);
+      process.exit(e instanceof QuotaError ? EXIT_QUOTA : 1);
     }
     writeFileSync(join(dir, '_meta.json'), JSON.stringify({ source: 'data.go.kr 15154916', fetchedAt: new Date().toISOString(), openCode, regions, calls: total }, null, 2));
   }

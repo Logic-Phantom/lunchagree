@@ -2,6 +2,7 @@
 # 패턴: StrangeRecords/FactBokAI의 예약 Actions(cron + workflow_dispatch), TechLog의 Pages 배포.
 # 시·도 16개를 병렬 작업으로 나눠 받는다(한 작업 6시간 제한·하루 호출 한도 10,000회 안쪽, D-043).
 # 하나라도 실패하면 배포하지 않으므로 이전 Pages 산출물이 그대로 유지된다(fail-closed).
+# 받은 만큼은 그 주의 캐시에 보관하고 다음 날 예약이 남은 지역만 이어 받는다. 그 주에 이미 성공했으면 건너뛴다(D-056).
 #
 # 필요한 것(사용자 할 일 — README §사용자가 직접 할 일)
 #   - Repository secret   DATA_GO_KR_KEY       : data.go.kr '행정안전부_식품_일반음식점 조회서비스'(15154916) 일반 인증키(Decoding). 커밋 금지.
@@ -11,12 +12,13 @@ name: Data Build
 
 on:
   schedule:
-    # 매주 일요일 02:17 KST (정각 혼잡 회피). 예약 실행이 몇 시간 밀려도 평일 아침 API 지연을 피한다(D-047)
-    - cron: "17 17 * * 6"
+    # 일요일 02:17 KST에 시작, 못 끝내면 월·화·수 02:17에 이어받기 (정각 혼잡 회피). 예약 실행이 몇 시간 밀려도 평일 아침 API 지연을 피한다(D-047)
+    - cron: "17 17 * * 6,0,1,2"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read # 이번 주에 성공한 실행이 있는지 확인
   pages: write
   id-token: write
 
@@ -29,9 +31,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.check.outputs.ready }}
+      week: ${{ steps.check.outputs.week }}
     steps:
       - id: check
         run: |
+          # 한 주의 시작 = 토요일 17:00 UTC(일요일 02:00 KST). 1970-01-01은 목요일이라 첫 토요일 17시는 234000초
+          now=$(date -u +%s)
+          start=$(( now - (now - 234000) % 604800 ))
+          echo "week=$(date -u -d "@$start" +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            done_runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow data-build.yml --branch main --status success --created ">=$(date -u -d "@$start" +%Y-%m-%dT%H:%M:%SZ)" --json databaseId --jq length)
+            if [ "$done_runs" -gt 0 ]; then
+              echo "::notice::이번 주 데이터는 이미 배포돼 건너뜀"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           if [ -n "$DATA_GO_KR_KEY" ] && [ -n "$OPEN_CODE" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
@@ -39,6 +54,7 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
         env:
+          GH_TOKEN: ${{ github.token }}
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           OPEN_CODE: ${{ vars.RESTAURANT_OPEN_CODE }}
 
@@ -60,17 +76,33 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: 이번 주에 받아 둔 것 가져오기
+        uses: actions/cache/restore@v4
+        with:
+          path: data-build/raw/15154916_일반음식점_run
+          key: raw-${{ needs.check.outputs.week }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: raw-${{ needs.check.outputs.week }}-${{ strategy.job-index }}-
       - name: 수집(영업 중만)
-        # API 장애가 재시도 한도를 넘기면 10분 쉬고 같은 폴더에서 이어 받는다(D-047). 전부 실패하면 배포하지 않는다.
+        id: fetch
+        timeout-minutes: 220 # 작업 제한(240분) 전에 멈춰 받은 만큼 보관한다
+        # API 장애가 재시도 한도를 넘기면 10분 쉬고 같은 폴더에서 이어 받는다(D-047). 하루 한도 초과(종료 코드 75)는 바로 멈추고 다음 날 이어 받는다.
         run: |
           for attempt in 1 2 3 4; do
             npm run fetch:api --workspace data-build -- --open-code "$OPEN_CODE" --regions "${{ matrix.sido }}" --date run && exit 0
+            code=$?
+            [ "$code" -eq 75 ] && { echo "::warning::하루 요청 한도 초과 — 다음 예약에서 이어 받기"; exit 1; }
             [ "$attempt" -lt 4 ] && { echo "::warning::수집 중단 — 10분 뒤 이어 받기 ($attempt/3)"; sleep 600; }
           done
           exit 1
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           OPEN_CODE: ${{ vars.RESTAURANT_OPEN_CODE }}
+      - name: 받은 만큼 보관
+        if: always() && steps.fetch.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: data-build/raw/15154916_일반음식점_run
+          key: raw-${{ needs.check.outputs.week }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with:
           name: raw-${{ strategy.job-index }}
