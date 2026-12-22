@@ -199,3 +199,12 @@ npm run build:ait
 - 화면 오류 안내 화면 추가, 개인정보 안내에 이용 통계 문구 추가
 - 상태: 구현 · 자동 테스트 통과 · 빌드 통과. 번들 20261204-4 업로드, 사용자 QR 테스트 후 검토 요청(검토 중)
 - 출시: 2026-12-04 콘솔에서 20261204-4 출시(현재 출시됨 확인). 대표 전환을 `lunch_decided`로 변경(12-04). `npm run test:sql` RLS OK.
+
+### 2026-12-22 — 혼자서도 바로 시작, 뽑은 식당 공유
+- 첫 방문이면 '혼자 랜덤 뽑기'를 첫 버튼으로 표시. 이유: 동료 없이도 바로 써 볼 수 있는 기능이 맨 아래에 있었음
+- 랜덤으로 뽑은 식당을 '동료에게 물어보기'로 공유. 식당 이름과 앱 링크만 보내고 주소·거리·내 위치는 넣지 않음(D-055)
+- '지난번 조건으로 새 방 만들기' 추가: 방 이름·모이는 곳·내 조건을 채움. 참가자 이름은 한 기기 모드에서만 채움(공유 방은 동료가 링크로 들어옴)
+- 주요 파일: `app/src/features/home/Home.tsx`, `pick/RandomPick.tsx`, `pick/share-text.ts`, `room-create/RoomCreate.tsx`, `app/src/storage/records.ts`, `app/src/platform/toss.ts`
+- `npm run typecheck` 통과, `npm test` → 18 + 13 + 37 = **68개 테스트 통과**, `npm run test:sql` RLS OK, `npm run build:ait` → `jeomsimhabui.ait` 생성
+- 상태: 구현 · 자동 테스트 통과 · 브라우저 확인(PC 크롬 360px, 가로 넘침·콘솔 오류 없음). **미확인**: 토스앱 실기기(공유 창, 앱 링크로 열기)
+- 사용자가 할 일: 번들을 콘솔에 올려 휴대폰 QR로 확인한 뒤 검토 요청 여부 결정. 업로드·검토 요청은 하지 않음

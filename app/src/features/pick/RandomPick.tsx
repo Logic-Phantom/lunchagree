@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Header, Notice, Screen, SectionTitle, Toast } from '../../components/ui';
 import { aggregatePreferences, blockedSummary, PLACE_DISCLAIMER, pickRandomNearby, type RandomPick as PickResult } from '../../domain';
-import { logEvent } from '../../platform/toss';
+import { createAppLink, logEvent, shareMessage } from '../../platform/toss';
 import { addDecision, loadDefaultPreference, saveDefaultPreference } from '../../storage/records';
 import { metaLine, PlaceCard } from '../candidates/PlaceCard';
 import { MapLinks } from '../location/PlaceDetailSheet';
 import { LOCATION_NOTICE, locationErrorText, useMyLocation, useNearbyPlaces } from '../location/useMyLocation';
+import { pickShareText } from './share-text';
 import { ConditionEditor, EMPTY_PREFERENCE, type PreferenceValue } from '../preferences/ConditionEditor';
 
 export function RandomPick() {
@@ -18,6 +19,7 @@ export function RandomPick() {
   const [pref, setPref] = useState<PreferenceValue>(EMPTY_PREFERENCE);
   const [result, setResult] = useState<PickResult | null>(null);
   const [wantPick, setWantPick] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,6 +59,23 @@ export function RandomPick() {
     setTimeout(() => navigate('/', { replace: true }), 900);
   };
 
+  const share = async (name: string) => {
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const how = await shareMessage(pickShareText(name, await createAppLink()));
+      if (how === 'copied') flash('공유 문구를 복사했어요');
+    } catch {
+      flash('공유하지 못했어요. 다시 시도해 주세요');
+    } finally {
+      setSharing(false);
+    }
+  };
+  const flash = (m: string) => {
+    setToast(m);
+    setTimeout(() => setToast(null), 2000);
+  };
+
   const pick = result?.pick;
   const loading = wantPick && (state === 'locating' || nearby == null);
   const failed = nearby != null && nearby.status !== 'ok';
@@ -79,6 +98,8 @@ export function RandomPick() {
           <p className="caption">조건에 맞는 {result!.pool.toLocaleString('ko-KR')}곳 중에서 뽑았어요. {metaLine(pick.rec).includes('가격 미확인') ? '가격·영업시간은 지도 앱에서 확인해 주세요.' : ''}</p>
           <MapLinks name={pick.rec.candidate.name} address={pick.rec.candidate.address} />
           <Button variant="outline" icon="check" onClick={() => void decide()}>여기로 결정</Button>
+          <Button variant="muted" icon="share" onClick={() => void share(pick.rec.candidate.name)} disabled={sharing}>동료에게 물어보기</Button>
+          <p className="caption">식당 이름과 앱 링크만 보내요. 내 위치는 담기지 않아요.</p>
         </section>
       )}
 

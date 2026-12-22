@@ -1,5 +1,6 @@
 // 기기 로컬 기록: 최근 방, 결정 기록(방문 기록), 내 기본 조건. 서버에 저장하지 않는다.
 // 저장값은 읽을 때 다시 검증한다(다른 버전·손상 대비).
+import { MAX_PARTICIPANTS, normalizeNickname } from '@jeomsimhabui/room-core';
 import { store, type KeyValueStore } from './kv';
 
 export interface RecentRoom {
@@ -26,9 +27,18 @@ export interface DefaultPreference {
   maxWalkMinutes: number | null;
 }
 
+/** 지난번에 만든 방의 인원·모이는 곳. '지난번처럼 만들기'에만 쓴다. 조건은 내 기본 조건을 그대로 쓴다. */
+export interface LastRoomSetup {
+  title: string;
+  meetingText: string;
+  /** 한 기기 모드에서 직접 추가한 참가자 이름(나 제외) */
+  others: string[];
+}
+
 const K_RECENT = 'recent-rooms.v1';
 const K_HISTORY = 'decisions.v1';
 const K_DEFAULT_PREF = 'default-preference.v1';
+const K_LAST_ROOM = 'last-room.v1';
 const MAX_RECENT = 10;
 const MAX_HISTORY = 50;
 
@@ -96,6 +106,29 @@ export async function loadDefaultPreference(kv: KeyValueStore = store): Promise<
 
 export async function saveDefaultPreference(p: DefaultPreference, kv: KeyValueStore = store): Promise<void> {
   await kv.set(K_DEFAULT_PREF, JSON.stringify(p));
+}
+
+export async function loadLastRoom(kv: KeyValueStore = store): Promise<LastRoomSetup | null> {
+  const raw = await kv.get(K_LAST_ROOM);
+  if (!raw) return null;
+  try {
+    const p: unknown = JSON.parse(raw);
+    if (!isObj(p) || typeof p.title !== 'string' || typeof p.meetingText !== 'string' || !Array.isArray(p.others)) return null;
+    return {
+      title: p.title.slice(0, 30),
+      meetingText: p.meetingText.slice(0, 40),
+      others: p.others
+        .map((x) => (typeof x === 'string' ? normalizeNickname(x) : null))
+        .filter((x): x is string => !!x)
+        .slice(0, MAX_PARTICIPANTS - 1),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLastRoom(setup: LastRoomSetup, kv: KeyValueStore = store): Promise<void> {
+  await kv.set(K_LAST_ROOM, JSON.stringify({ title: setup.title, meetingText: setup.meetingText, others: setup.others }));
 }
 
 /** "1시간 전", "어제" 같은 상대 시간. */
