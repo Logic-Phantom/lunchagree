@@ -4,7 +4,7 @@ import { haversineMeters } from '../../app/src/domain/distance.ts';
 import { tileKey, tilesAround } from '../../app/src/domain/tiles.ts';
 import { buildTiles, toTileRow } from '../src/build.ts';
 import { COLUMNS } from '../src/column-map.ts';
-import { ApiError, normalizeServiceKey, parsePage, SIDO, slim, TransientError, withRetry } from '../src/fetch-api.ts';
+import { ApiError, normalizeServiceKey, parsePage, QuotaError, SIDO, slim, TransientError, withRetry } from '../src/fetch-api.ts';
 import { mergeRows } from '../src/reference-points.ts';
 import { CRS_DEFS, toWgs84 } from '../src/reproject.ts';
 import { tagFor } from '../src/tag.ts';
@@ -139,7 +139,8 @@ describe('fetch-api', () => {
   });
 
   it('오류 코드는 멈춘다', () => {
-    expect(() => parsePage({ response: { header: { resultCode: '22', resultMsg: 'LIMITED' } } })).toThrow(ApiError);
+    expect(() => parsePage({ response: { header: { resultCode: '22', resultMsg: 'LIMITED' } } })).toThrow(QuotaError);
+    expect(() => parsePage({ response: { header: { resultCode: '30', resultMsg: 'KEY' } } })).not.toThrow(QuotaError);
     expect(() => parsePage({ nope: 1 })).toThrow(ApiError);
   });
 
