@@ -7,6 +7,7 @@
 #   app/public/brand/logo.png           앱 안 브랜드 마크(512, 둥근 사각 밖은 투명)
 #   app/public/brand/wordmark.png       글자만(투명 배경) — 홈 히어로·결과 화면
 #   app/public/brand/og-image.png       공유 미리보기(1200×630, 흰 배경 가운데 아이콘)
+#   assets/brand/og-share.png           토스 공유 링크용(1200×600, 앱 번들에는 넣지 않음)
 #   app/public/favicon.png              브라우저 탭(64)
 from pathlib import Path
 
@@ -62,6 +63,8 @@ def main() -> None:
     icon = full.resize((420, 420), Image.LANCZOS)
     og.paste(icon, ((1200 - 420) // 2, (630 - 420) // 2))
     og.save(out_brand / 'og-image.png', optimize=True)
+    # 토스 공유 카드 규격은 1200×600(Share.createLink ogImageUrl). 번들에 넣지 않고 GitHub에 있는 파일을 가리킨다.
+    og.crop((0, 15, 1200, 615)).save(ROOT / 'assets' / 'brand' / 'og-share.png', optimize=True)
 
     # 6. 워드마크: 진한 남색 글자 + 노란 포인트만 남기고 투명. 아이콘 바탕은 거의 흰색이므로
     #    알파 = max(어두운 정도, 채도). 노란색(채도 높음)과 남색(밝기 낮음)을 모두 잡는다.

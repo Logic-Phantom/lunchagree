@@ -123,21 +123,28 @@ export async function anonymousKey(): Promise<string> {
   }
 }
 
-/** 방 참여 링크. 토스: Share.createLink(intoss://), 브라우저: 현재 주소 기준 해시 링크. */
-export async function createRoomLink(token: string, ogImageUrl?: string): Promise<string> {
-  if (isInToss()) {
-    const { Share } = await sdk();
-    return Share.createLink({ path: roomSchemePath(APP_NAME, token), ogImageUrl });
+/** 공유 카드 그림(1200×600). 앱 번들 안 파일은 https 주소가 없어 공개 저장소에 있는 파일을 쓴다. */
+export const OG_IMAGE_URL = 'https://raw.githubusercontent.com/Logic-Phantom/lunchagree/main/assets/brand/og-share.png';
+
+/** 토스 공유 링크. 그림 때문에 링크를 못 만들면 그림 없이 한 번 더 만든다(토스가 앱 그림을 대신 보여 준다). */
+async function tossLink(path: string): Promise<string> {
+  const { Share } = await sdk();
+  try {
+    return await Share.createLink({ path, ogImageUrl: OG_IMAGE_URL });
+  } catch {
+    return Share.createLink({ path });
   }
+}
+
+/** 방 참여 링크. 토스: Share.createLink(intoss://), 브라우저: 현재 주소 기준 해시 링크. */
+export async function createRoomLink(token: string): Promise<string> {
+  if (isInToss()) return tossLink(roomSchemePath(APP_NAME, token));
   return `${location.origin}${location.pathname}#/join?t=${token}`;
 }
 
 /** 앱 첫 화면 링크(식당·위치 같은 값은 넣지 않는다). */
 export async function createAppLink(): Promise<string> {
-  if (isInToss()) {
-    const { Share } = await sdk();
-    return Share.createLink({ path: `intoss://${APP_NAME}` });
-  }
+  if (isInToss()) return tossLink(`intoss://${APP_NAME}`);
   return `${location.origin}${location.pathname}`;
 }
 
