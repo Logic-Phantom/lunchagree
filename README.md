@@ -214,3 +214,11 @@ npm run build:ait
 - 바꾼 것: 받은 만큼 그 주의 캐시에 보관하고 일·월·화·수 02:17(KST) 예약이 남은 지역만 이어 받음. 그 주에 성공했으면 건너뜀. 한도 초과는 10분 뒤 재시도하지 않고 바로 멈춤(D-056)
 - 주요 파일: `.github/workflows/data-build.yml`, `data-build/src/fetch-api.ts`
 - `npm test --workspace data-build` → 18개 통과, `npm run typecheck` 통과. **미확인**: 실제 예약 실행에서 이어받기
+
+### 2026-12-23 — 이벤트 화면 테스트, 공유 그림
+- 화면을 실제로 눌러 `room_created`·`room_joined`·`vote_cast`·`lunch_decided`·`random_decided`가 정확한 이름으로 한 번씩 나가는지 확인하는 테스트 추가(`event-flow.test.ts`). 이벤트 호출을 지우면 테스트가 실패하는 것도 확인. 화면을 그리려고 개발용 `jsdom`만 더함
+- 토스 공유 링크에 공유 그림(1200×600)을 연결. 그림 때문에 링크를 못 만들면 그림 없이 다시 만듦. 그림은 `assets/brand/og-share.png`이고 앱 번들에는 넣지 않음
+- 그림 주소는 `main`의 파일을 가리켜 병합 뒤에 열림
+- 이벤트 코드에서 고칠 곳은 찾지 못함. 앱 화면은 바뀌지 않음
+- `npm run typecheck` 통과, `npm test` → 13 + 18 + 43개 통과, `npm run build:ait` 통과
+- **미확인**: 토스앱 실기기에서 콘솔까지 도착하는지. 업로드·검토 요청은 하지 않음

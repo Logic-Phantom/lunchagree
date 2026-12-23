@@ -5,7 +5,7 @@ const createLink = vi.fn(async ({ path }: { path: string }) => `https://toss.exa
 vi.mock('@apps-in-toss/web-framework', () => ({ Share: { createLink } }));
 
 import { pickShareText } from '../src/features/pick/share-text';
-import { createAppLink } from '../src/platform/toss';
+import { createAppLink, OG_IMAGE_URL } from '../src/platform/toss';
 import { memoryStore } from '../src/storage/kv';
 import { loadLastRoom, saveLastRoom } from '../src/storage/records';
 
@@ -34,9 +34,9 @@ describe('뽑은 식당 공유', () => {
   it('식당 이름과 앱 링크만 들어간다', () => {
     expect(pickShareText('한솥밥집', 'https://x')).toBe("점심합의 - 같이 정하는 오늘 점심\n오늘 점심 '한솥밥집' 어때요?\nhttps://x");
   });
-  it('앱 링크에는 앱 이름 말고 아무 값도 넣지 않는다', async () => {
+  it('앱 링크에는 앱 이름과 고정된 공유 그림 말고 아무 값도 넣지 않는다', async () => {
     vi.stubGlobal('window', { ReactNativeWebView: {} });
     await createAppLink();
-    expect(createLink).toHaveBeenCalledWith({ path: 'intoss://jeomsimhabui' });
+    expect(createLink).toHaveBeenCalledWith({ path: 'intoss://jeomsimhabui', ogImageUrl: OG_IMAGE_URL });
   });
 });
