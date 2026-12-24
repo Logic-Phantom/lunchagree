@@ -1,11 +1,15 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import proj4 from 'proj4';
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from '../../app/src/domain/distance.ts';
 import { tileKey, tilesAround } from '../../app/src/domain/tiles.ts';
 import { buildTiles, toTileRow } from '../src/build.ts';
 import { COLUMNS } from '../src/column-map.ts';
-import { ApiError, normalizeServiceKey, parsePage, QuotaError, SIDO, slim, TransientError, withRetry } from '../src/fetch-api.ts';
+import { ApiError, fetchAllPages, normalizeServiceKey, parsePage, parseText, QuotaError, SIDO, slim, TransientError, withRetry } from '../src/fetch-api.ts';
 import { mergeRows } from '../src/reference-points.ts';
+import { applyDelta, countProblem, deltaStart, latestById, mergeDir, readSnapshotMeta, writeSnapshotMeta } from '../src/snapshot.ts';
 import { CRS_DEFS, toWgs84 } from '../src/reproject.ts';
 import { tagFor } from '../src/tag.ts';
 import { toPlaces, type Place } from '../src/transform.ts';
@@ -142,6 +146,10 @@ describe('fetch-api', () => {
     expect(() => parsePage({ response: { header: { resultCode: '22', resultMsg: 'LIMITED' } } })).toThrow(QuotaError);
     expect(() => parsePage({ response: { header: { resultCode: '30', resultMsg: 'KEY' } } })).not.toThrow(QuotaError);
     expect(() => parsePage({ nope: 1 })).toThrow(ApiError);
+    // 키 오류(XML)는 바로 멈추고, 가끔 섞여 오는 빈 JSON은 다시 시도한다
+    expect(() => parseText('<OpenAPI_ServiceResponse/>')).toThrow(ApiError);
+    expect(() => parseText('{"nope":1}')).toThrow(TransientError);
+    expect(() => parseText('{"response":{"header":{"resultCode":"22"}}}')).toThrow(QuotaError);
   });
 
   it('필요한 필드만 남긴다(전화번호 등 버림), 기본 수집 범위는 전국 16개 시·도(광주·전남 통합)', () => {
@@ -151,6 +159,71 @@ describe('fetch-api', () => {
     expect(SIDO).toHaveLength(16);
     expect(SIDO).toContain('전남광주통합특별시');
     expect(SIDO).not.toContain('광주광역시');
+  });
+});
+
+describe('snapshot (바뀐 행만 받아 합치기)', () => {
+  const r = (id: string, over: Record<string, string> = {}) => ({
+    [COLUMNS.id]: id, [COLUMNS.name]: `가게${id}`, [COLUMNS.statusCode]: '01', [COLUMNS.roadAddress]: '서울특별시 중구 1', [COLUMNS.updatedAt]: '2026-12-20 21:00:00', ...over,
+  });
+
+  it('겹쳐 받을 시작일은 달·해를 넘어가도 맞고, 형식이 틀리면 멈춘다', () => {
+    expect(deltaStart('20261224')).toBe('20261221');
+    expect(deltaStart('20270102')).toBe('20261230');
+    expect(() => deltaStart('2026-12-24')).toThrow('기준일');
+  });
+
+  it('신규는 넣고, 변경은 바꾸고, 폐업은 뺀다', () => {
+    const base = [r('1'), r('2'), r('3')];
+    const delta = latestById([r('2', { [COLUMNS.name]: '새이름' }), r('3', { [COLUMNS.statusCode]: '03' }), r('4')]);
+    const out = applyDelta('서울특별시', base, delta, '01');
+    expect(out.map((x) => [x[COLUMNS.id], x[COLUMNS.name]])).toEqual([['1', '가게1'], ['2', '새이름'], ['4', '가게4']]);
+    // 겹쳐 받은 같은 행을 다시 적용해도 결과가 같다
+    expect(applyDelta('서울특별시', out, delta, '01').map((x) => x[COLUMNS.id]).sort()).toEqual(['1', '2', '4']);
+  });
+
+  it('다른 시·도로 옮기면 원래 곳에서 빠지고 새 곳에만 들어간다', () => {
+    const delta = latestById([r('1', { [COLUMNS.roadAddress]: '경기도 수원시 1' })]);
+    expect(applyDelta('서울특별시', [r('1')], delta, '01')).toEqual([]);
+    expect(applyDelta('경기도', [], delta, '01')).toHaveLength(1);
+  });
+
+  it('같은 관리번호는 나중에 갱신된 것이 이긴다', () => {
+    const late = r('1', { [COLUMNS.statusCode]: '03', [COLUMNS.updatedAt]: '2026-12-23 21:00:00' });
+    expect(latestById([late, r('1')]).get('1')).toEqual(late);
+  });
+
+  it('건수가 크게 줄거나 API 전체와 많이 다르면 문제로 본다', () => {
+    expect(countProblem(664_581, 664_000, 669_843)).toBeNull();
+    expect(countProblem(600_000, 664_000, 669_843)).toContain('줄었어요');
+    expect(countProblem(650_000, 650_000, 669_843)).toContain('달라요');
+  });
+
+  it('폴더에 적용: write 전에는 파일이 그대로이고, 시·도 파일이 하나라도 없으면 멈춘다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'snap-'));
+    try {
+      const file = join(dir, '서울특별시.ndjson');
+      const before = `${JSON.stringify(r('1'))}\n`;
+      writeFileSync(file, before);
+      writeSnapshotMeta(dir, { since: '20261220' });
+      expect(readSnapshotMeta(dir).since).toBe('20261220');
+      const m = mergeDir(dir, ['서울특별시'], latestById([r('9')]), '01');
+      expect([m.before, m.after]).toEqual([1, 2]);
+      expect(readFileSync(file, 'utf8')).toBe(before);
+      m.write();
+      expect(readFileSync(file, 'utf8').trim().split('\n')).toHaveLength(2);
+      expect(() => mergeDir(dir, ['서울특별시', '경기도'], new Map(), '01')).toThrow('경기도');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('여러 쪽을 동시에 받아도 모두 모으고, 빠진 행이 있으면 실패로 본다', async () => {
+    const page = (n: number, size = 100) => Array.from({ length: size }, (_, i) => ({ [COLUMNS.id]: `${n}-${i}` }));
+    const rows = await fetchAllPages(async (n) => ({ total: 250, items: n === 3 ? page(3, 50) : page(n) }));
+    expect(rows).toHaveLength(250);
+    expect(await fetchAllPages(async () => ({ total: 0, items: [] }))).toEqual([]);
+    await expect(fetchAllPages(async (n) => ({ total: 250, items: n === 3 ? page(2, 50) : page(n) }))).rejects.toThrow('200건만');
   });
 });
 

@@ -6,9 +6,12 @@
 //       '내 주변 음식점'은 어디서나 찾을 수 있어야 하므로 기본은 전국 17개 시·도 × '영업' 상태 전부.
 //       --focus 는 Phase 0 측정 지점이 있는 서울특별시·경기도만(호출 수 절약).
 //       raw/15154916_일반음식점_<YYYYMMDD>/<시도>.ndjson — 쪽 단위 이어받기(<시도>.progress.json), 한도 오류가 나면 멈추고 다음 실행에서 이어 받는다.
+//   npm run fetch:api --workspace data-build -- --open-code <영업상태코드> --update --date <폴더 이름 끝>
+//       그 폴더의 지난 수집본에 이후 바뀐 행(신규·변경·폐업)만 받아 합친다. 전국 다시 받기 약 6,700회 → 주 1회 기준 약 100회(D-058).
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { API, COLUMNS, KEEP_FIELDS } from './column-map.ts';
+import { countProblem, deltaStart, latestById, mergeDir, readSnapshotMeta, writeSnapshotMeta, type Row } from './snapshot.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const UA = 'Mozilla/5.0 (jeomsimhabui data-build)';
@@ -98,13 +101,19 @@ async function callPageOnce(key: string, pageNo: number, cond: Record<string, st
   if (res.status >= 500) throw new TransientError(`HTTP ${res.status}`);
   if (res.status === 429) throw new QuotaError(`HTTP 429: ${text.slice(0, 200)}`);
   if (!res.ok) throw new ApiError(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+  return parseText(text);
+}
+
+/** 키 오류 등은 XML(OpenAPI_ServiceResponse)로 온다 → 바로 멈춘다. JSON인데 response가 없는 응답은 가끔 한 번씩 섞여 온다(2026-12-24, 204쪽 중 1번) → 다시 시도한다. */
+export function parseText(text: string): Page {
+  let body: unknown;
   try {
-    return parsePage(JSON.parse(text));
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
-    // 키 오류 등은 XML(OpenAPI_ServiceResponse)로 온다
+    body = JSON.parse(text);
+  } catch {
     throw new ApiError(`JSON 아님: ${text.slice(0, 300)}`);
   }
+  if (!(body as { response?: unknown } | null)?.response) throw new TransientError(`응답 형식 이상: ${text.slice(0, 200)}`);
+  return parsePage(body);
 }
 
 function argValue(name: string): string | undefined {
@@ -176,6 +185,44 @@ async function fetchRegion(key: string, dir: string, region: string, openCode: s
   return calls;
 }
 
+const DELTA_WORKERS = 4;
+
+/** 1쪽으로 전체 쪽수를 알아낸 뒤 나머지를 몇 개씩 동시에 받는다. 받는 사이 목록이 밀려 빠진 행이 있으면 실패로 본다. */
+export async function fetchAllPages(load: (pageNo: number) => Promise<Page>, workers = DELTA_WORKERS): Promise<Row[]> {
+  const first = await load(1);
+  const pages = Math.ceil(first.total / API.maxRows);
+  const results: Item[][] = [first.items];
+  let next = 2;
+  const work = async () => {
+    while (next <= pages) {
+      const pageNo = next;
+      next += 1;
+      results[pageNo - 1] = (await load(pageNo)).items;
+      if (pageNo % 20 === 0) console.log(`  바뀐 행 ${pageNo}/${pages}쪽`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(workers, Math.max(pages - 1, 0)) }, work));
+  const rows = results.flat().map(slim);
+  const unique = new Set(rows.map((r) => r[COLUMNS.id])).size;
+  if (unique < first.total) throw new ApiError(`바뀐 행 ${first.total}건 중 ${unique}건만 받음 — 받는 사이 목록이 바뀐 것으로 보고 다시 받아야 해요`);
+  return rows;
+}
+
+async function updateSnapshot(key: string, dir: string, openCode: string, today: string): Promise<void> {
+  const { since } = readSnapshotMeta(dir);
+  const from = deltaStart(since);
+  console.log(`바뀐 행 받기: ${from} 이후(지난 수집 ${since})`);
+  const rows = await fetchAllPages((pageNo) => callPage(key, pageNo, { 'cond[DAT_UPDT_PNT::GTE]': `${from}000000` }));
+  const delta = latestById(rows);
+  const openTotal = (await callPage(key, 1, { 'cond[SALS_STTS_CD::EQ]': openCode })).total;
+  const merged = mergeDir(dir, SIDO, delta, openCode);
+  const problem = countProblem(merged.after, merged.before, openTotal);
+  if (problem) throw new ApiError(`${problem}. 워크플로를 full로 실행해 전국을 다시 받아 주세요.`);
+  merged.write();
+  writeSnapshotMeta(dir, { since: today });
+  console.log(`✓ 바뀐 행 ${delta.size}건 반영: ${merged.before} → ${merged.after}건 (API 영업 중 ${openTotal}건)`);
+}
+
 if (import.meta.main) {
   const key = normalizeServiceKey(process.env.DATA_GO_KR_KEY ?? '');
   if (!key) {
@@ -194,6 +241,15 @@ if (import.meta.main) {
     const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
     // 이어받기: 오늘 폴더가 없으면 가장 최근의 미완료 폴더를 계속 쓴다
     const dir = join(ROOT, 'raw', `15154916_일반음식점_${argValue('--date') ?? today}`);
+    if (process.argv.includes('--update')) {
+      try {
+        await updateSnapshot(key, dir, openCode, today);
+      } catch (e) {
+        console.error(`✗ ${(e as Error).message}\n  지난 수집본은 그대로예요.`);
+        process.exit(e instanceof QuotaError ? EXIT_QUOTA : 1);
+      }
+      process.exit(0);
+    }
     mkdirSync(dir, { recursive: true });
     console.log(`지역 ${regions.length}곳: ${regions.join(', ')}`);
     let total = 0;
