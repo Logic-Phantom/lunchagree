@@ -1,6 +1,6 @@
 # 점심합의 작업 규칙 (요약)
 
-원본 기획: `docs/SUPER_PROMPT.md`. 사잇(`C:\eclipse_AI\saeit`) 규칙을 그대로 따른다.
+원본 기획: `docs/SUPER_PROMPT.md`. 사잇(`C:\dev\SaEit`) 규칙을 그대로 따른다.
 
 - 판단 순서: 무료 한도 > 데이터 약관·개인정보 > 정확성 > 기능 > 디자인.
 - 앱인토스 API는 추측하지 않는다: `https://developers-apps-in-toss.toss.im/llms.txt` 문서와 설치된 `node_modules/@apps-in-toss/web-framework/dist/*.d.ts`로 확인하고 `docs/DECISIONS.md`에 근거를 남긴다.
